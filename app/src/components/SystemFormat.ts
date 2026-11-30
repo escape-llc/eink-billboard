@@ -255,3 +255,79 @@ export function periodPills(label: string, period: Period): Pill[] {
 		title: `${label}: ${formatShare(period.hitRate)} of the lookups answered without a download${period.bytesSaved ? `, ${formatBytes(period.bytesSaved)} saved` : ""}` })
 	return pills
 }
+
+type Gauge = { current: number, limit?: number | null }
+type Resources = {
+	threads?: number | null, thread_groups?: { name: string, count: number }[] | null, processes?: Gauge | null, zombies?: number | null,
+	open_files?: Gauge | null, connections?: number | null, baseline_age_seconds?: number | null, growth_per_day?: Record<string, number> | null,
+}
+const SEVERITY_ORDER = ["success", "warn", "danger"] as const
+const worse = (a: "success" | "warn" | "danger", b: "success" | "warn" | "danger") => SEVERITY_ORDER.indexOf(a) >= SEVERITY_ORDER.indexOf(b) ? a : b
+
+/** In how many days a count growing `perDay` reaches `limit`; null when it is not growing or has no limit. */
+export function daysToLimit(gauge: Gauge | null | undefined, perDay: number | null | undefined): number | null {
+	if (!gauge || typeof gauge.limit !== "number" || typeof perDay !== "number" || perDay <= 0) return null
+	return Math.max(0, (gauge.limit - gauge.current) / perDay)
+}
+
+/** A gauge's colour: its share of the limit (`gaugeSeverity`), worse when its growth reaches the limit within 30 days (warn) or 7 (danger). */
+export function limitSeverity(gauge: Gauge, perDay?: number | null): "success" | "warn" | "danger" {
+	const share = typeof gauge.limit === "number" && gauge.limit > 0 ? gaugeSeverity(100 * gauge.current / gauge.limit) : "success"
+	const days = daysToLimit(gauge, perDay)
+	return worse(share, days === null ? "success" : days < 7 ? "danger" : days < 30 ? "warn" : "success")
+}
+
+function gaugeText(gauge: Gauge): string {
+	return typeof gauge.limit === "number" ? `${gauge.current} / ${gauge.limit}` : `${gauge.current}`
+}
+
+function limitNote(gauge: Gauge, perDay?: number | null): string {
+	const days = daysToLimit(gauge, perDay)
+	if (days === null) return ""
+	return days < 1 ? " At this rate the limit is reached within a day." : ` At this rate the limit is reached in about ${Math.round(days)} ${Math.round(days) === 1 ? "day" : "days"}.`
+}
+
+/**
+ * What the app holds (#958), as pills: the container's processes against its limit (threads and unreaped zombies count too: what ran out in #952), the zombies, the app's threads,
+ * its open files against their limit, and its network connections. A reading the server left out has no pill.
+ */
+export function resourcePills(r: Resources): Pill[] {
+	const growth = r.growth_per_day ?? {}
+	const pills: Pill[] = []
+	if (r.processes) pills.push({ label: "processes", value: gaugeText(r.processes), kind: limitSeverity(r.processes, growth.processes), icon: "account_tree", testid: "processes",
+		title: `Processes and threads in the container: ${r.processes.current}${typeof r.processes.limit === "number" ? ` of a limit of ${r.processes.limit}` : ", no limit"}. When the limit is reached no thread can start.${limitNote(r.processes, growth.processes)}` })
+	if (typeof r.zombies === "number") pills.push({ label: "zombies", value: r.zombies === 0 ? "none" : `${r.zombies}`, kind: r.zombies === 0 ? "success" : r.zombies >= 100 ? "danger" : "warn", icon: "warning", testid: "zombies",
+		title: r.zombies === 0 ? "No ended process is waiting to be cleaned up" : `${r.zombies} ended ${r.zombies === 1 ? "process has" : "processes have"} not been cleaned up: each holds a place in the process limit` })
+	if (typeof r.threads === "number") pills.push({ label: "threads", value: `${r.threads}`, kind: "neutral", icon: "layers", testid: "threads", title: `The app runs ${r.threads} threads` })
+	if (r.open_files) pills.push({ label: "open files", value: gaugeText(r.open_files), kind: limitSeverity(r.open_files, growth.open_files), icon: "description", testid: "open-files",
+		title: `Files and sockets the app has open: ${r.open_files.current}${typeof r.open_files.limit === "number" ? ` of a limit of ${r.open_files.limit}` : ""}.${limitNote(r.open_files, growth.open_files)}` })
+	if (typeof r.connections === "number") pills.push({ label: "connections", value: `${r.connections}`, kind: "neutral", icon: "lan", testid: "connections", title: `Network connections the app has open: ${r.connections}` })
+	return pills
+}
+
+const GROWTH_WORDS: Record<string, string> = { processes: "processes", zombies: "zombies", threads: "threads", open_files: "open files", connections: "connections" }
+// what grows without end is a leak; threads and connections come and go with the work, so their growth is information, not a warning
+const LEAKS = new Set(["processes", "zombies", "open_files"])
+
+/** Each count's change per day since the baseline, as pills: a count that leaks when it grows is a warning, the others information, and none that did not change. */
+export function growthPills(r: Resources): Pill[] {
+	return Object.entries(r.growth_per_day ?? {}).filter(([, perDay]) => perDay !== 0).map(([key, perDay]) => {
+		const words = GROWTH_WORDS[key] ?? key
+		const text = `${perDay > 0 ? "+" : ""}${perDay} a day`
+		return { label: words, value: text, kind: perDay > 0 ? (LEAKS.has(key) ? "warn" : "info") : "neutral", icon: "trending_up", testid: `growth-${key}`,
+			title: `${words[0].toUpperCase()}${words.slice(1)}: ${text} since the app settled` }
+	})
+}
+
+/** What the growth is measured against, in a line: since when, or why there is none yet. */
+export function growthLine(r: Resources): string {
+	if (typeof r.baseline_age_seconds !== "number") return "Growth is measured from ten minutes after the app starts."
+	if (Object.keys(r.growth_per_day ?? {}).length === 0) return `Growth is said once the app has run an hour past its baseline (taken ${formatUptime(r.baseline_age_seconds)} ago).`
+	const changed = growthPills(r).length
+	return changed ? `Change per day since the app settled, ${formatUptime(r.baseline_age_seconds)} ago.` : `Nothing has grown since the app settled, ${formatUptime(r.baseline_age_seconds)} ago.`
+}
+
+/** The app's threads by name (a pool is one), the most first. */
+export function threadPills(groups: { name: string, count: number }[] | null | undefined): Pill[] {
+	return (groups ?? []).map(g => ({ label: g.name, value: `${g.count}`, kind: "neutral" as const, title: `${g.count} ${g.count === 1 ? "thread" : "threads"} named ${g.name}` }))
+}

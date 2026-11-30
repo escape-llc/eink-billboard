@@ -34,6 +34,7 @@ from .web.access import AccessState, clear_password
 from .web.app import WebSettings, create_app
 from .web.https import CERTFILE_ENV, KEYFILE_ENV, SSL_ENV, device_names, https_files, ssl_wanted
 from .web.listen import EVERY_ADDRESS, dual_stack_socket
+from .web.resources import schedule_baseline
 from .utils.utils import local_address
 
 APPNAME: str = "EInk Billboard"
@@ -232,6 +233,8 @@ def run_application(args: argparse.Namespace) -> None:
 			logger.warning(f"startup telemetry: {event.get('source')} {event.get('kind')} {event.get('message', '')}")
 
 		config_watcher.start()
+		# the System page's Resources card says each count's growth against the counts of the settled app (#958)
+		schedule_baseline()
 		# endpoints are plain functions: they run in uvicorn's thread pool and may block on the (locked) configuration files
 		# log_config=None keeps the logging configuration from logging.yaml
 		# HTTPS is uvicorn's own (no proxy): the session cookie is then Secure, since the app sees https

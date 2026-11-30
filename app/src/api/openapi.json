@@ -255,6 +255,32 @@
 				"title": "Done",
 				"type": "object"
 			},
+			"Gauge": {
+				"additionalProperties": false,
+				"description": "A count and its limit; `limit` None when there is none.",
+				"properties": {
+					"current": {
+						"title": "Current",
+						"type": "integer"
+					},
+					"limit": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"title": "Limit"
+					}
+				},
+				"required": [
+					"current"
+				],
+				"title": "Gauge",
+				"type": "object"
+			},
 			"HTTPValidationError": {
 				"properties": {
 					"detail": {
@@ -1299,6 +1325,94 @@
 				"title": "Rendered",
 				"type": "object"
 			},
+			"Resources": {
+				"additionalProperties": false,
+				"description": "What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the\nbaseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).",
+				"properties": {
+					"baseline_age_seconds": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"title": "Baseline Age Seconds"
+					},
+					"connections": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"title": "Connections"
+					},
+					"growth_per_day": {
+						"additionalProperties": {
+							"type": "number"
+						},
+						"default": {},
+						"title": "Growth Per Day",
+						"type": "object"
+					},
+					"open_files": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/Gauge"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"processes": {
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/Gauge"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"thread_groups": {
+						"default": [],
+						"items": {
+							"$ref": "#/components/schemas/ThreadGroup"
+						},
+						"title": "Thread Groups",
+						"type": "array"
+					},
+					"threads": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"title": "Threads"
+					},
+					"zombies": {
+						"anyOf": [
+							{
+								"type": "integer"
+							},
+							{
+								"type": "null"
+							}
+						],
+						"title": "Zombies"
+					}
+				},
+				"title": "Resources",
+				"type": "object"
+			},
 			"RestartState": {
 				"additionalProperties": false,
 				"description": "Whether the app can be restarted from the web app, and what is waiting for one.",
@@ -1773,6 +1887,9 @@
 							}
 						]
 					},
+					"resources": {
+						"$ref": "#/components/schemas/Resources"
+					},
 					"storage": {
 						"$ref": "#/components/schemas/Storage"
 					},
@@ -1789,7 +1906,8 @@
 					"load",
 					"pi",
 					"storage",
-					"usage"
+					"usage",
+					"resources"
 				],
 				"title": "SystemInfo",
 				"type": "object"
@@ -1918,6 +2036,26 @@
 					"message"
 				],
 				"title": "TestAnswer",
+				"type": "object"
+			},
+			"ThreadGroup": {
+				"additionalProperties": false,
+				"description": "Threads of one name, its numbers taken out (a pool is one group).",
+				"properties": {
+					"count": {
+						"title": "Count",
+						"type": "integer"
+					},
+					"name": {
+						"title": "Name",
+						"type": "string"
+					}
+				},
+				"required": [
+					"name",
+					"count"
+				],
+				"title": "ThreadGroup",
 				"type": "object"
 			},
 			"TimerDocument": {

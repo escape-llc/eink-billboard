@@ -14,6 +14,7 @@ from ..errors import ApiError
 from ..locate import locate
 from ..panel import chosen_panel
 from ..openapi import Answer, Done, answers
+from ..resources import resources_info
 from ..system_info import host_info, load_info, pi_info
 
 router = APIRouter(prefix="/system")
@@ -106,12 +107,37 @@ class Usage(Answer):
 	lastLimited: str | None
 	quota: QuotaUse | None
 
+class Gauge(Answer):
+	"""A count and its limit; `limit` None when there is none."""
+	current: int
+	limit: int | None = None
+
+class ThreadGroup(Answer):
+	"""Threads of one name, its numbers taken out (a pool is one group)."""
+	name: str
+	count: int
+
+class Resources(Answer):
+	"""
+	What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the
+	baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).
+	"""
+	threads: int | None = None
+	thread_groups: list[ThreadGroup] = []
+	processes: Gauge | None = None
+	zombies: int | None = None
+	open_files: Gauge | None = None
+	connections: int | None = None
+	baseline_age_seconds: int | None = None
+	growth_per_day: dict[str, float] = {}
+
 class SystemInfo(Answer):
 	host: Host
 	load: Load
 	pi: Pi | None
 	storage: Storage
 	usage: list[Usage]
+	resources: Resources
 
 class Located(Answer):
 	"""A rough position, or our words for why there is none."""
@@ -131,7 +157,7 @@ def get_system(cm: ConfigurationManager = Depends(get_cm)):
 	Numbers and our own words only: no host name, address, user or path. `pi` is present only on a Raspberry Pi. A reading the machine cannot give is left out.
 	The storage's folders are walked on every call (a few dozen small files); the page asks every ten seconds while it is open.
 	"""
-	return { "host": host_info(), "load": load_info(), "pi": pi_info(), "storage": cm.storage_usage(), "usage": usage_report(cm) }
+	return { "host": host_info(), "load": load_info(), "pi": pi_info(), "storage": cm.storage_usage(), "usage": usage_report(cm), "resources": resources_info() }
 
 class PinChoice(Answer):
 	"""One pin of the header, for the GPIO settings' drop-down: what it shows, the number it stores, and `disabled` when the panel uses it."""
