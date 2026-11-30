@@ -1,5 +1,7 @@
 import asyncio
+import ctypes
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -248,6 +250,43 @@ class TestBlurredMargin(unittest.TestCase):
 if __name__ == "__main__":
 	unittest.main()
 
+
+PR_SET_CHILD_SUBREAPER = 36
+
+@unittest.skipUnless(sys.platform == "linux", "a child subreaper is Linux's prctl")
+@unittest.skipUnless(shutil.which(image_utils.chrome_command()) is not None, f"needs {image_utils.chrome_command()} on PATH (see AGENTS.md, Test environment)")
+class TestRenderLeavesNoOrphans(unittest.TestCase):
+	"""
+	A render leaves no process behind (#952). The browser's zygotes outlived it, and in the container their parent became PID 1, which never reaped them: two zombies a render,
+	each holding a pids slot, until no thread could start. Here this process is made a child subreaper, so whatever a render orphans comes to it and is counted.
+	"""
+	def test_a_real_render_leaves_no_orphans(self):
+		libc = ctypes.CDLL(None, use_errno=True)
+		me = psutil.Process()
+		before = { child.pid for child in me.children() }
+		self.assertEqual(libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0), 0, os.strerror(ctypes.get_errno()))
+		try:
+			image = render_html_arglist("<html><body>orphans</body></html>", ["--window-size=64,48"])
+			self.assertIsNotNone(image)
+			# an orphan is handed over when its parent exits: give a helper that outlives the browser time to be one
+			time.sleep(2)
+			left = [child for child in me.children() if child.pid not in before]
+			described = []
+			for child in left:
+				try:
+					described.append(f"{child.pid} {child.status()} {' '.join(child.cmdline())[:120]}")
+				except psutil.Error:
+					described.append(str(child.pid))
+			self.assertEqual(left, [], f"the render left processes behind: {described}")
+		finally:
+			libc.prctl(PR_SET_CHILD_SUBREAPER, 0, 0, 0, 0)
+			for child in me.children():
+				if child.pid not in before:
+					try:
+						child.kill()
+						os.waitpid(child.pid, 0)
+					except (psutil.Error, ChildProcessError):
+						pass
 
 class TestChromeCommand(unittest.TestCase):
 	def test_the_environment_overrides_the_platform_default(self):

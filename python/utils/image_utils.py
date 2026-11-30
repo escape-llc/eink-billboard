@@ -273,6 +273,10 @@ CHROME_FLAGS = (
 	"--js-flags=--jitless", "--disable-extensions", "--disable-plugins", "--mute-audio",
 	# Chromium's sandbox needs privileges the service does not have; the page can do nothing (no script, no network)
 	"--no-sandbox",
+	# no zygote (#952): Linux Chromium forks two zygote helpers that outlive the browser, so each render left two orphans for the container's PID 1 (`uv`, which never
+	# reaps them); as zombies they kept their pids-cgroup slots until, days later, no thread could start. Without one the browser starts its helpers itself and reaps them.
+	# It needs --no-sandbox (above).
+	"--no-zygote",
 )
 
 # The kernel's out-of-memory killer takes the highest score first: a render is the one to lose, never the app (#568).
