@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { stubMapTiles, watchProblems } from "./support"
+import { appSessionKeys, stubMapTiles, watchProblems } from "./support"
 
 // The app uses hash routes: /#/settings
 test.describe("every page renders from the seeded storage, without errors", () => {
@@ -80,10 +80,10 @@ test.describe("every page renders from the seeded storage, without errors", () =
 		await expect(page.getByRole("tab", { name: "System" })).toBeVisible()
 		await page.getByRole("button", { name: "Theme Control" }).click()
 		await page.locator(".primary-button").nth(3).click()
-		const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage) }))
+		const stored = await page.evaluate(() => ({ local: Object.keys(localStorage) }))
 		expect(stored.local.length, "the theme is saved").toBeGreaterThan(0)
 		expect(stored.local.filter(k => !k.startsWith("theme-")), "localStorage keys besides the theme").toEqual([])
-		expect(stored.session, "sessionStorage keys").toEqual([])
+		expect(await appSessionKeys(page), "sessionStorage keys").toEqual([])
 		watch.expectNone()
 	})
 

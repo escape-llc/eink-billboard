@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { PROTECTED, TOKEN } from "./servers"
-import { signInWith, stubMapTiles, watchProblems } from "./support"
+import { appSessionKeys, signInWith, stubMapTiles, watchProblems } from "./support"
 
 // The second server requires `Authorization: Bearer e2e-token` on /api. The web app signs in once with the token;
 // the server remembers it and the browser holds only an HttpOnly cookie.
@@ -25,9 +25,9 @@ async function askedCount(page: Page) {
 
 /** Nothing but the theme may be kept in the browser: no token, no session, nothing else. */
 async function expectOnlyTheThemeStored(page: Page) {
-	const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), cookie: document.cookie }))
+	const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), cookie: document.cookie }))
 	expect(stored.local.filter(k => !k.startsWith("theme-")), "localStorage keys besides the theme").toEqual([])
-	expect(stored.session, "sessionStorage keys").toEqual([])
+	expect(await appSessionKeys(page), "sessionStorage keys").toEqual([])
 	// the session cookie is HttpOnly: a script cannot see it
 	expect(stored.cookie).not.toContain("eink_session")
 }
