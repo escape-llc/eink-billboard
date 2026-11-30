@@ -54,6 +54,30 @@
 				</ul>
 			</SystemCard>
 
+			<!-- what the app holds of the machine's countable resources (#958): a leak shows here as a count that grows toward its limit (#952 filled the process limit with zombies) -->
+			<SystemCard title="Resources" collapsed>
+				<template #summary><span v-if="info" class="pills" role="list" aria-label="Resources" data-testid="resource-pills">
+					<UsagePill v-for="p in resourcePills(info.resources)" :key="p.label" v-bind="p" />
+				</span></template>
+				<template v-if="info">
+					<div class="group-label" id="resources-now">Now</div>
+					<div class="pills" role="list" aria-labelledby="resources-now" data-testid="resources">
+						<UsagePill v-for="p in resourcePills(info.resources)" :key="p.label" v-bind="p" />
+					</div>
+					<div class="group-label" id="resources-growth">Growth</div>
+					<div v-if="growthPills(info.resources).length" class="pills" role="list" aria-labelledby="resources-growth" data-testid="growth">
+						<UsagePill v-for="p in growthPills(info.resources)" :key="p.label" v-bind="p" />
+					</div>
+					<p class="muted note" data-testid="growth-line">{{ growthLine(info.resources) }}</p>
+					<template v-if="info.resources.thread_groups?.length">
+						<div class="group-label" id="resources-threads">Threads by name</div>
+						<div class="pills" role="list" aria-labelledby="resources-threads" data-testid="thread-groups">
+							<UsagePill v-for="p in threadPills(info.resources.thread_groups)" :key="p.label" v-bind="p" />
+						</div>
+					</template>
+				</template>
+			</SystemCard>
+
 			<SystemCard title="Storage" collapsed>
 				<template #summary><span v-if="info" class="pills" role="list" aria-label="Storage" data-testid="storage-pills">
 					<UsagePill v-for="p in storagePills(info.storage.areas, info.storage.volume)" :key="p.label" v-bind="p" />
@@ -150,7 +174,7 @@ import SystemCard from "../components/SystemCard.vue"
 import UsagePill from "../components/UsagePill.vue"
 import PasswordForm from "../components/PasswordForm.vue"
 import PanelNow from "../components/PanelNow.vue"
-import { answerPills, deviceMoment, devicePills, machinePills, periodPills, piPills, quotaLine, quotaSeverity, quotaWarning, sizePills, storageLine, storagePills, usagePills } from "../components/SystemFormat"
+import { answerPills, deviceMoment, devicePills, growthLine, growthPills, machinePills, periodPills, piPills, quotaLine, quotaSeverity, quotaWarning, resourcePills, sizePills, storageLine, storagePills, threadPills, usagePills } from "../components/SystemFormat"
 import { describeEvent as describe } from "../composables/usePanelNow"
 import { useSystem } from "../composables/useSystem"
 import { useRestart } from "../composables/useRestart"

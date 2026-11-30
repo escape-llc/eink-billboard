@@ -51,6 +51,39 @@ test("the System page reports the machine and the storage by data source, with n
 	watch.expectNone()
 })
 
+test("the System page's Resources card shows what the app holds, and a leak as a warning (#958)", async ({ page }) => {
+	const watch = watchProblems(page)
+	await page.goto("/#/system")
+	// the server's own readings: closed, the card's pills; open, the threads by name (the main thread among them) and why there is no growth yet (the app started a moment ago)
+	const card = page.getByRole("region", { name: "Resources" })
+	await expect(card.getByTestId("resource-pills").getByTestId("threads")).toHaveAccessibleName(/^threads \d+$/, { timeout: 20000 })
+	await card.getByRole("button", { name: "Resources" }).click()
+	await expect(card.getByRole("list", { name: "Threads by name" }).getByRole("listitem").filter({ hasText: "MainThread" })).toBeVisible()
+	await expect(card.getByTestId("open-files")).toBeVisible()
+	await expect(card.getByTestId("growth-line")).toHaveText(/^Growth is (measured from ten minutes|said once)/)
+	watch.expectNone()
+})
+
+test("a leak like #952's is a warning on the Resources card, with when it reaches the limit", async ({ page }) => {
+	const watch = watchProblems(page)
+	// the server's answer, with the counts the test Pi had after 18 hours: two zombies a render
+	await page.route("**/api/system", async route => {
+		const answer = await (await route.fetch()).json()
+		answer.resources = { ...answer.resources, processes: { current: 111, limit: 2048 }, zombies: 78, baseline_age_seconds: 64800, growth_per_day: { processes: 104, zombies: 104, threads: 0 } }
+		await route.fulfill({ json: answer })
+	})
+	await page.goto("/#/system")
+	const card = page.getByRole("region", { name: "Resources" })
+	const processes = card.getByTestId("resource-pills").getByTestId("processes")
+	await expect(processes).toHaveClass(/warn/, { timeout: 20000 })
+	await expect(processes).toHaveAttribute("title", /about 19 days/)
+	await expect(card.getByTestId("resource-pills").getByTestId("zombies")).toHaveClass(/warn/)
+	await card.getByRole("button", { name: "Resources" }).click()
+	await expect(card.getByTestId("growth-processes")).toHaveAccessibleName("processes +104 a day")
+	await expect(card.getByTestId("growth-threads")).toHaveCount(0)
+	watch.expectNone()
+})
+
 test("the System page says what each API data source has asked of its service", async ({ page }) => {
 	const watch = watchProblems(page)
 	const period = (calls: number, failed: number) => ({ calls, status: failed ? { "200": calls - failed, "429": failed } : { "200": calls }, sent: 120 * calls, received: 2048 * calls, cache: { hit: 6, miss: 2 }, cacheBytes: { hit: 6000, miss: 2000 }, hitRate: 0.75, bytesSaved: 6000 })

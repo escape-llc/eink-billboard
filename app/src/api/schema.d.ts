@@ -1702,6 +1702,16 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /**
+         * Gauge
+         * @description A count and its limit; `limit` None when there is none.
+         */
+        Gauge: {
+            /** Current */
+            current: number;
+            /** Limit */
+            limit?: number | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -2089,6 +2099,35 @@ export interface components {
             timezone: string | null;
         };
         /**
+         * Resources
+         * @description What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the
+         *     baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).
+         */
+        Resources: {
+            /** Baseline Age Seconds */
+            baseline_age_seconds?: number | null;
+            /** Connections */
+            connections?: number | null;
+            /**
+             * Growth Per Day
+             * @default {}
+             */
+            growth_per_day: {
+                [key: string]: number;
+            };
+            open_files?: components["schemas"]["Gauge"] | null;
+            processes?: components["schemas"]["Gauge"] | null;
+            /**
+             * Thread Groups
+             * @default []
+             */
+            thread_groups: components["schemas"]["ThreadGroup"][];
+            /** Threads */
+            threads?: number | null;
+            /** Zombies */
+            zombies?: number | null;
+        };
+        /**
          * RestartState
          * @description Whether the app can be restarted from the web app, and what is waiting for one.
          */
@@ -2254,6 +2293,7 @@ export interface components {
             host: components["schemas"]["Host"];
             load: components["schemas"]["Load"];
             pi: components["schemas"]["Pi"] | null;
+            resources: components["schemas"]["Resources"];
             storage: components["schemas"]["Storage"];
             /** Usage */
             usage: components["schemas"]["Usage"][];
@@ -2310,6 +2350,16 @@ export interface components {
             message: string;
             /** Ok */
             ok: boolean;
+        };
+        /**
+         * ThreadGroup
+         * @description Threads of one name, its numbers taken out (a pool is one group).
+         */
+        ThreadGroup: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
         };
         /** TimerDocument */
         TimerDocument: {

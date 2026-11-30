@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { devicePills, machinePills, periodPills, piPills, sizePills, deviceMoment, failedCalls, fanText, formatBytes, formatShare, formatUptime, gaugeSeverity, quotaLine, quotaSeverity, quotaWarning, answerKind, answerPills, usagePills, storageLine, storagePills, temperatureSeverity } from "./SystemFormat"
+import { devicePills, machinePills, periodPills, piPills, sizePills, deviceMoment, failedCalls, fanText, formatBytes, formatShare, formatUptime, gaugeSeverity, quotaLine, quotaSeverity, quotaWarning, answerKind, answerPills, usagePills, storageLine, storagePills, temperatureSeverity, daysToLimit, limitSeverity, resourcePills, growthPills, growthLine, threadPills } from "./SystemFormat"
 
 describe("sizes", () => {
 	it("are in the largest unit that keeps them readable", () => {
@@ -163,5 +163,47 @@ describe("the cards' pills (#796)", () => {
 		const period = { calls: 20, status: { "200": 19, "429": 1 }, sent: 2400, received: 40960, hitRate: 0.75, bytesSaved: 6000 }
 		expect(pairs(periodPills("7 days", period))).toEqual(["calls 20 neutral", "failed 1 danger", "sent 2.3 KB neutral", "received 40 KB neutral", "cache 75% neutral"])
 		expect(pairs(periodPills("Today", { calls: 4, status: { "200": 4 }, sent: 0, received: 0 }))).toEqual(["calls 4 neutral", "sent 0 B neutral", "received 0 B neutral"])
+	})
+})
+
+describe("the resources (#958)", () => {
+	const line = (p: { label: string, value: string, kind: string }) => `${p.label} ${p.value} ${p.kind}`
+	// #952 on the test Pi: 78 zombies after 18 hours, two a render
+	const leaking = { threads: 31, thread_groups: [{ name: "ThreadPoolExecutor", count: 8 }, { name: "MainThread", count: 1 }], processes: { current: 111, limit: 2048 }, zombies: 78,
+		open_files: { current: 40, limit: 1024 }, connections: 3, baseline_age_seconds: 64800, growth_per_day: { processes: 104, zombies: 104, threads: 0, open_files: -1 } }
+	it("says how long a growing count has before its limit", () => {
+		expect(daysToLimit({ current: 111, limit: 2048 }, 104)).toBeCloseTo(18.6, 1)
+		expect(daysToLimit({ current: 111, limit: 2048 }, 0)).toBeNull()
+		expect(daysToLimit({ current: 111, limit: null }, 104)).toBeNull()
+		expect(daysToLimit({ current: 2100, limit: 2048 }, 1)).toBe(0)
+	})
+	it("warns on a share of the limit, and on growth that reaches it soon", () => {
+		expect(limitSeverity({ current: 33, limit: 2048 })).toBe("success")
+		expect(limitSeverity({ current: 1600, limit: 2048 })).toBe("warn")
+		expect(limitSeverity({ current: 1900, limit: 2048 })).toBe("danger")
+		expect(limitSeverity({ current: 111, limit: 2048 }, 104)).toBe("warn")
+		expect(limitSeverity({ current: 1500, limit: 2048 }, 104)).toBe("danger")
+		expect(limitSeverity({ current: 111, limit: 2048 }, 1)).toBe("success")
+	})
+	it("shows a leak like #952's as warnings", () => {
+		expect(resourcePills(leaking).map(line)).toEqual(["processes 111 / 2048 warn", "zombies 78 warn", "threads 31 neutral", "open files 40 / 1024 success", "connections 3 neutral"])
+		expect(resourcePills(leaking)[0].title).toContain("about 19 days")
+		expect(growthPills(leaking).map(line)).toEqual(["processes +104 a day warn", "zombies +104 a day warn", "open files -1 a day neutral"])
+		expect(growthLine(leaking)).toBe("Change per day since the app settled, 18 h 0 min ago.")
+	})
+	it("shows a settled app plainly, and leaves out what the server did not read", () => {
+		const settled = { threads: 31, zombies: 0, processes: { current: 33, limit: 2048 }, baseline_age_seconds: 7200, growth_per_day: { processes: 0, threads: 0 } }
+		expect(resourcePills(settled).map(line)).toEqual(["processes 33 / 2048 success", "zombies none success", "threads 31 neutral"])
+		expect(growthPills(settled)).toEqual([])
+		expect(growthLine(settled)).toBe("Nothing has grown since the app settled, 2 h 0 min ago.")
+		expect(resourcePills({ threads: 12, open_files: { current: 300, limit: null } }).map(line)).toEqual(["threads 12 neutral", "open files 300 success"])
+	})
+	it("says why there is no growth yet", () => {
+		expect(growthLine({ threads: 4 })).toBe("Growth is measured from ten minutes after the app starts.")
+		expect(growthLine({ threads: 4, baseline_age_seconds: 600, growth_per_day: {} })).toBe("Growth is said once the app has run an hour past its baseline (taken 10 min ago).")
+	})
+	it("lists the threads by name", () => {
+		expect(threadPills(leaking.thread_groups).map(line)).toEqual(["ThreadPoolExecutor 8 neutral", "MainThread 1 neutral"])
+		expect(threadPills(undefined)).toEqual([])
 	})
 })
