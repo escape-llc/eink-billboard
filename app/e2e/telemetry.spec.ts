@@ -19,6 +19,9 @@ test("the activity goes live, shows what the panel shows, and reports a change o
 	await expect(now).toHaveAttribute("src", /size=full/)
 	const [natural, shown] = await now.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.getBoundingClientRect().width])
 	expect(natural).toBeGreaterThanOrEqual(Math.min(shown, 800))
+	// and never enlarged (#964): a dithered picture stretched by a ratio that is not whole ripples (moiré); at most one panel pixel to one screen pixel
+	const ratio = await page.evaluate(() => window.devicePixelRatio)
+	expect(shown * ratio).toBeLessThanOrEqual(natural + 0.5)
 
 	// and who made it, on a line with its layer's glyph: the playlist, the track and the plugin; or, in the minute after a quarter hour,
 	// the fixture's Quarter-hour clock task on the priority layer (it covers the playlist then: the test cannot choose the time it runs)
@@ -134,4 +137,25 @@ test("Home's line is the latest activity, with how long ago, and opens it in the
 	if (problem) await expect(only.first()).toBeChecked()
 	else await expect(only.first()).not.toBeChecked()
 	watch.expectNone()
+})
+
+test.describe("on a screen scaled to 125%, as Windows often is (#964)", () => {
+	test.use({ deviceScaleFactor: 1.25, viewport: { width: 1800, height: 1000 } })
+	test("the panel's picture is drawn one panel pixel to one screen pixel, not stretched to the card", async ({ page }) => {
+		const watch = watchProblems(page)
+		await page.goto("/#/system")
+		const card = page.locator(".system-live").getByRole("region", { name: "Now showing" })
+		const now = card.getByRole("button", { name: /full size/ }).getByRole("img").first()
+		await expect.poll(() => now.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20000 }).toBeGreaterThan(0)
+		const natural = await now.evaluate((img: HTMLImageElement) => img.naturalWidth)
+		// the card is wider than the picture's pixels: it is not stretched to fill it
+		await expect.poll(() => now.evaluate((img: HTMLImageElement) => img.getBoundingClientRect().width)).toBeCloseTo(natural / 1.25, 0)
+		// the full size dialog: the same, at most the picture's own pixels
+		await card.getByRole("button", { name: /full size/ }).click()
+		const full = page.getByRole("dialog").getByRole("img")
+		await expect.poll(() => full.evaluate((img: HTMLImageElement) => img.naturalWidth > 0 ? img.getBoundingClientRect().width * 1.25 : 0)).toBeGreaterThan(0)
+		const fullShown = await full.evaluate((img: HTMLImageElement) => img.getBoundingClientRect().width)
+		expect(fullShown * 1.25).toBeLessThanOrEqual(natural + 0.5)
+		watch.expectNone()
+	})
 })
