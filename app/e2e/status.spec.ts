@@ -60,6 +60,9 @@ test("the System page's Resources card shows what the app holds, and a leak as a
 	await card.getByRole("button", { name: "Resources" }).click()
 	await expect(card.getByRole("list", { name: "Threads by name" }).getByRole("listitem").filter({ hasText: "MainThread" })).toBeVisible()
 	await expect(card.getByTestId("open-files")).toBeVisible()
+	// the connections in two groups (#966): this page's own requests reach the app's port, so the app's group has at least its listener
+	await expect(card.getByTestId("connections-app")).toHaveAccessibleName(/^app [1-9]\d*$/)
+	await expect(card.getByTestId("connections-outbound")).toHaveAccessibleName(/^outbound \d+$/)
 	await expect(card.getByTestId("growth-line")).toHaveText(/^Growth is (measured from ten minutes|said once)/)
 	watch.expectNone()
 })

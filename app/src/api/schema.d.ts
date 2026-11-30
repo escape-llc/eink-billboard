@@ -1639,6 +1639,18 @@ export interface components {
              */
             state: "ok" | "failed" | "starting";
         };
+        /**
+         * Connections
+         * @description The app's sockets (#966): its own (`app`: on a port it listens on, any state), those it opened to other hosts (`outbound`), and of those the ones `closing` (`CLOSE_WAIT`).
+         */
+        Connections: {
+            /** App */
+            app: number;
+            /** Closing */
+            closing: number;
+            /** Outbound */
+            outbound: number;
+        };
         /** Credits */
         Credits: {
             /** Artwork */
@@ -2101,13 +2113,12 @@ export interface components {
         /**
          * Resources
          * @description What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the
-         *     baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).
+         *     baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `app_connections`, `outbound`, `closing`).
          */
         Resources: {
             /** Baseline Age Seconds */
             baseline_age_seconds?: number | null;
-            /** Connections */
-            connections?: number | null;
+            connections?: components["schemas"]["Connections"] | null;
             /**
              * Growth Per Day
              * @default {}

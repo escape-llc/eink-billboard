@@ -259,7 +259,7 @@ export function periodPills(label: string, period: Period): Pill[] {
 type Gauge = { current: number, limit?: number | null }
 type Resources = {
 	threads?: number | null, thread_groups?: { name: string, count: number }[] | null, processes?: Gauge | null, zombies?: number | null,
-	open_files?: Gauge | null, connections?: number | null, baseline_age_seconds?: number | null, growth_per_day?: Record<string, number> | null,
+	open_files?: Gauge | null, connections?: { app: number, outbound: number, closing: number } | null, baseline_age_seconds?: number | null, growth_per_day?: Record<string, number> | null,
 }
 const SEVERITY_ORDER = ["success", "warn", "danger"] as const
 const worse = (a: "success" | "warn" | "danger", b: "success" | "warn" | "danger") => SEVERITY_ORDER.indexOf(a) >= SEVERITY_ORDER.indexOf(b) ? a : b
@@ -289,7 +289,8 @@ function limitNote(gauge: Gauge, perDay?: number | null): string {
 
 /**
  * What the app holds (#958), as pills: the container's processes against its limit (threads and unreaped zombies count too: what ran out in #952), the zombies, the app's threads,
- * its open files against their limit, and its network connections. A reading the server left out has no pill.
+ * its open files against their limit, and its network connections in two groups (#966): its own (`app`: the listener and the browsers') and those it opened (`outbound`), with the
+ * outbound ones the far end closed and the app has not yet (`closing`) on a pill of their own when there are any. A reading the server left out has no pill.
  */
 export function resourcePills(r: Resources): Pill[] {
 	const growth = r.growth_per_day ?? {}
@@ -301,13 +302,22 @@ export function resourcePills(r: Resources): Pill[] {
 	if (typeof r.threads === "number") pills.push({ label: "threads", value: `${r.threads}`, kind: "neutral", icon: "layers", testid: "threads", title: `The app runs ${r.threads} threads` })
 	if (r.open_files) pills.push({ label: "open files", value: gaugeText(r.open_files), kind: limitSeverity(r.open_files, growth.open_files), icon: "description", testid: "open-files",
 		title: `Files and sockets the app has open: ${r.open_files.current}${typeof r.open_files.limit === "number" ? ` of a limit of ${r.open_files.limit}` : ""}.${limitNote(r.open_files, growth.open_files)}` })
-	if (typeof r.connections === "number") pills.push({ label: "connections", value: `${r.connections}`, kind: "neutral", icon: "lan", testid: "connections", title: `Network connections the app has open: ${r.connections}` })
+	if (r.connections) {
+		const c = r.connections
+		pills.push({ label: "app", value: `${c.app}`, kind: "neutral", icon: "lan", testid: "connections-app",
+			title: `The app's own sockets: ${c.app}. Its web server listening, and each open page's requests and live link (they close when the pages do)` })
+		pills.push({ label: "outbound", value: `${c.outbound}`, kind: "neutral", icon: "public", testid: "connections-outbound",
+			title: `Connections the app opened to other hosts (downloads, the services' APIs): ${c.outbound}` })
+		// closed by the far end, not yet by the app: a few are the download pool's idle ones, tidied when it is next used; many, or more each day, are a leak
+		if (c.closing > 0) pills.push({ label: "closing", value: `${c.closing}`, kind: c.closing >= 10 ? "warn" : "info", icon: "sync_problem", testid: "connections-closing",
+			title: `${c.closing} outbound ${c.closing === 1 ? "connection was" : "connections were"} closed by the other host and not yet by the app. A few are normal (the download pool tidies them the next time it is used); a number that keeps growing is a leak` })
+	}
 	return pills
 }
 
-const GROWTH_WORDS: Record<string, string> = { processes: "processes", zombies: "zombies", threads: "threads", open_files: "open files", connections: "connections" }
-// what grows without end is a leak; threads and connections come and go with the work, so their growth is information, not a warning
-const LEAKS = new Set(["processes", "zombies", "open_files"])
+const GROWTH_WORDS: Record<string, string> = { processes: "processes", zombies: "zombies", threads: "threads", open_files: "open files", app_connections: "app connections", outbound: "outbound connections", closing: "closing connections" }
+// what grows without end is a leak; threads and open connections come and go with the work, so their growth is information, not a warning
+const LEAKS = new Set(["processes", "zombies", "open_files", "closing"])
 
 /** Each count's change per day since the baseline, as pills: a count that leaks when it grows is a warning, the others information, and none that did not change. */
 export function growthPills(r: Resources): Pill[] {
