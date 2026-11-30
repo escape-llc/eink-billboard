@@ -747,7 +747,9 @@ cmd_start() {
 	# The app listens on "::", every address, IPv4 and IPv6 (a browser on Windows 11 reaches a .local name over IPv6 first).
 	# unmask=/sys/firmware: Podman hides it, and the Inky driver (gpiodevice) knows a Raspberry Pi by /proc/device-tree/model, which is in it (read-only, as /sys is)
 	# --stop-timeout: every stop and restart lets the app end in order (it gives itself 20 s, RESTART_FORCE_SECONDS; a panel refresh can be in progress): Podman's 10 s killed it
-	if ! podman run -d --name "$NAME" --restart unless-stopped --stop-timeout 30 \
+	# --init (#952): PID 1 is Podman's catatonit, which reaps every orphan; uv as PID 1 reaps only its own child, so each process a render left behind stayed a zombie,
+	# holding a slot of the container's pids limit (2048) until no thread could start
+	if ! podman run -d --name "$NAME" --init --restart unless-stopped --stop-timeout 30 \
 		--network host --security-opt unmask=/sys/firmware -v "$VOLUME:/data" \
 		"${kept[@]}" -e EINK_PUBLIC_URL="$url" -e EINK_ALLOW_HOSTS="$hosts" -e EINK_RESTARTABLE=1 "${token[@]}" \
 		"${devices[@]}" "${tls_mounts[@]}" "${clock[@]}" \
