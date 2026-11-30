@@ -75,3 +75,20 @@ export function servedAs(answer: unknown, stored: unknown): boolean {
 export async function untilServed(request: APIRequestContext, url: string, select: (answer: any) => unknown, expected: unknown) {
 	await expect.poll(async () => servedAs(select(await (await request.get(url)).json()), expected), { timeout: 15_000 }).toBe(true)
 }
+
+/**
+ * The one sessionStorage key we did not write: vue-router 5.5+ keeps each history entry's scroll offsets under it, and writes it on the first navigation even with no
+ * `scrollBehavior` (docs/web-app.md). It is let through only while it holds nothing but offsets.
+ */
+export const ROUTER_SCROLL_KEY = "vue-router:scroll"
+
+/** The sessionStorage keys besides the router's scroll offsets (which must be offsets only): what the app itself stored, which must be nothing. */
+export async function appSessionKeys(page: Page): Promise<string[]> {
+	const { keys, scroll } = await page.evaluate(key => ({ keys: Object.keys(sessionStorage), scroll: sessionStorage.getItem(key) }), ROUTER_SCROLL_KEY)
+	if (scroll !== null) {
+		const positions = Object.values(JSON.parse(scroll) as Record<string, unknown>)
+		const offsetsOnly = positions.every(p => typeof p === "object" && p !== null && Object.entries(p).every(([k, v]) => (k === "left" || k === "top") && typeof v === "number"))
+		expect(offsetsOnly, `${ROUTER_SCROLL_KEY} holds only scroll offsets`).toBe(true)
+	}
+	return keys.filter(k => k !== ROUTER_SCROLL_KEY)
+}

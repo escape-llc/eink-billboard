@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { CLAIM, CLAIM_PHONE } from "./servers"
-import { stubMapTiles, watchProblems } from "./support"
+import { appSessionKeys, stubMapTiles, watchProblems } from "./support"
 
 // A new device nobody has claimed (the third server, `--require-auth`): it asks for the setup code once, the person chooses the password,
 // and from then on it asks for that password. The tests run in order on one server.
@@ -79,9 +79,9 @@ test("the setup dialog needs the code and two equal passwords, then signs in", a
 	await expect(dialog(page)).toBeHidden()
 	expect((await context.cookies()).find(c => c.name === "eink_session")?.httpOnly).toBe(true)
 	// nothing typed is kept in the browser
-	const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), html: document.body.innerHTML }))
+	const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), html: document.body.innerHTML }))
 	expect(stored.local.filter(k => !k.startsWith("theme-"))).toEqual([])
-	expect(stored.session).toEqual([])
+	expect(await appSessionKeys(page)).toEqual([])
 	expect(stored.html).not.toContain(PASSWORD)
 	watch.expectNone()
 })
