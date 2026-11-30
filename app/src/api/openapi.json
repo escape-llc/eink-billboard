@@ -99,6 +99,31 @@
 				"title": "Component",
 				"type": "object"
 			},
+			"Connections": {
+				"additionalProperties": false,
+				"description": "The app's sockets (#966): its own (`app`: on a port it listens on, any state), those it opened to other hosts (`outbound`), and of those the ones `closing` (`CLOSE_WAIT`).",
+				"properties": {
+					"app": {
+						"title": "App",
+						"type": "integer"
+					},
+					"closing": {
+						"title": "Closing",
+						"type": "integer"
+					},
+					"outbound": {
+						"title": "Outbound",
+						"type": "integer"
+					}
+				},
+				"required": [
+					"app",
+					"outbound",
+					"closing"
+				],
+				"title": "Connections",
+				"type": "object"
+			},
 			"Credits": {
 				"additionalProperties": false,
 				"properties": {
@@ -1327,7 +1352,7 @@
 			},
 			"Resources": {
 				"additionalProperties": false,
-				"description": "What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the\nbaseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).",
+				"description": "What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the\nbaseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `app_connections`, `outbound`, `closing`).",
 				"properties": {
 					"baseline_age_seconds": {
 						"anyOf": [
@@ -1343,13 +1368,12 @@
 					"connections": {
 						"anyOf": [
 							{
-								"type": "integer"
+								"$ref": "#/components/schemas/Connections"
 							},
 							{
 								"type": "null"
 							}
-						],
-						"title": "Connections"
+						]
 					},
 					"growth_per_day": {
 						"additionalProperties": {

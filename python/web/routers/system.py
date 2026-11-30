@@ -117,17 +117,23 @@ class ThreadGroup(Answer):
 	name: str
 	count: int
 
+class Connections(Answer):
+	"""The app's sockets (#966): its own (`app`: on a port it listens on, any state), those it opened to other hosts (`outbound`), and of those the ones `closing` (`CLOSE_WAIT`)."""
+	app: int
+	outbound: int
+	closing: int
+
 class Resources(Answer):
 	"""
 	What the app holds of the machine's countable resources (#958, `resources.py`): each reading only when the machine gives it. `growth_per_day` is each count's change since the
-	baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `connections`).
+	baseline (taken once, ten minutes after the start), per day, once the baseline is an hour old (by the names `processes`, `zombies`, `threads`, `open_files`, `app_connections`, `outbound`, `closing`).
 	"""
 	threads: int | None = None
 	thread_groups: list[ThreadGroup] = []
 	processes: Gauge | None = None
 	zombies: int | None = None
 	open_files: Gauge | None = None
-	connections: int | None = None
+	connections: Connections | None = None
 	baseline_age_seconds: int | None = None
 	growth_per_day: dict[str, float] = {}
 

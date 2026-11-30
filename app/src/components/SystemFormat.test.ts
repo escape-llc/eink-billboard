@@ -170,7 +170,7 @@ describe("the resources (#958)", () => {
 	const line = (p: { label: string, value: string, kind: string }) => `${p.label} ${p.value} ${p.kind}`
 	// #952 on the test Pi: 78 zombies after 18 hours, two a render
 	const leaking = { threads: 31, thread_groups: [{ name: "ThreadPoolExecutor", count: 8 }, { name: "MainThread", count: 1 }], processes: { current: 111, limit: 2048 }, zombies: 78,
-		open_files: { current: 40, limit: 1024 }, connections: 3, baseline_age_seconds: 64800, growth_per_day: { processes: 104, zombies: 104, threads: 0, open_files: -1 } }
+		open_files: { current: 40, limit: 1024 }, connections: { app: 4, outbound: 1, closing: 1 }, baseline_age_seconds: 64800, growth_per_day: { processes: 104, zombies: 104, threads: 0, open_files: -1 } }
 	it("says how long a growing count has before its limit", () => {
 		expect(daysToLimit({ current: 111, limit: 2048 }, 104)).toBeCloseTo(18.6, 1)
 		expect(daysToLimit({ current: 111, limit: 2048 }, 0)).toBeNull()
@@ -186,7 +186,7 @@ describe("the resources (#958)", () => {
 		expect(limitSeverity({ current: 111, limit: 2048 }, 1)).toBe("success")
 	})
 	it("shows a leak like #952's as warnings", () => {
-		expect(resourcePills(leaking).map(line)).toEqual(["processes 111 / 2048 warn", "zombies 78 warn", "threads 31 neutral", "open files 40 / 1024 success", "connections 3 neutral"])
+		expect(resourcePills(leaking).map(line)).toEqual(["processes 111 / 2048 warn", "zombies 78 warn", "threads 31 neutral", "open files 40 / 1024 success", "app 4 neutral", "outbound 1 neutral", "closing 1 info"])
 		expect(resourcePills(leaking)[0].title).toContain("about 19 days")
 		expect(growthPills(leaking).map(line)).toEqual(["processes +104 a day warn", "zombies +104 a day warn", "open files -1 a day neutral"])
 		expect(growthLine(leaking)).toBe("Change per day since the app settled, 18 h 0 min ago.")
@@ -197,6 +197,13 @@ describe("the resources (#958)", () => {
 		expect(growthPills(settled)).toEqual([])
 		expect(growthLine(settled)).toBe("Nothing has grown since the app settled, 2 h 0 min ago.")
 		expect(resourcePills({ threads: 12, open_files: { current: 300, limit: null } }).map(line)).toEqual(["threads 12 neutral", "open files 300 success"])
+	})
+	it("splits the connections into the app's own and outbound, and says the closing ones only when there are any (#966)", () => {
+		const line2 = (p: { label: string, value: string, kind: string }) => `${p.label} ${p.value} ${p.kind}`
+		const quiet = resourcePills({ connections: { app: 1, outbound: 0, closing: 0 } })
+		expect(quiet.map(line2)).toEqual(["app 1 neutral", "outbound 0 neutral"])
+		expect(resourcePills({ connections: { app: 4, outbound: 25, closing: 12 } }).map(line2)).toEqual(["app 4 neutral", "outbound 25 neutral", "closing 12 warn"])
+		expect(growthPills({ growth_per_day: { closing: 30, outbound: 2, app_connections: 1 } }).map(line2)).toEqual(["closing connections +30 a day warn", "outbound connections +2 a day info", "app connections +1 a day info"])
 	})
 	it("says why there is no growth yet", () => {
 		expect(growthLine({ threads: 4 })).toBe("Growth is measured from ten minutes after the app starts.")

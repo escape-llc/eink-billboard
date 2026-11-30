@@ -9,12 +9,13 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import namedtuple
 from unittest.mock import patch
 
 import psutil
 
 from ..web import resources
-from ..web.resources import counts, growth_per_day, pids_cgroup, thread_groups, zombie_count
+from ..web.resources import connection_groups, counts, growth_per_day, pids_cgroup, thread_groups, zombie_count
 from .test_web_api import WebApiTestBase
 
 class TestThreadGroups(unittest.TestCase):
@@ -60,11 +61,34 @@ class TestGrowth(unittest.TestCase):
 	def test_each_count_s_change_per_day(self):
 		# #952's rate: about two zombies a render, 104 renders a day on the test Pi
 		now = { "processes": 137, "zombies": 104, "threads": 31, "open_files": 40 }
-		baseline = { "processes": 33, "zombies": 0, "threads": 31, "open_files": 42, "connections": 3 }
+		baseline = { "processes": 33, "zombies": 0, "threads": 31, "open_files": 42, "outbound": 3 }
 		self.assertEqual(growth_per_day(now, baseline, 86400), { "processes": 104.0, "zombies": 104.0, "threads": 0.0, "open_files": -2.0 })
 		self.assertEqual(growth_per_day(now, baseline, 43200)["processes"], 208.0)
 	def test_counts_leave_out_what_was_not_read(self):
 		self.assertEqual(counts({ "threads": 5, "processes": { "current": 9, "limit": None }, "zombies": None }), { "threads": 5, "processes": 9 })
+		self.assertEqual(counts({ "connections": { "app": 4, "outbound": 1, "closing": 1 } }), { "app_connections": 4, "outbound": 1, "closing": 1 })
+
+Addr = namedtuple("Addr", "ip port")
+Conn = namedtuple("Conn", "laddr raddr status")
+
+class TestConnectionGroups(unittest.TestCase):
+	def test_the_app_s_own_sockets_and_outbound_ones(self):
+		# what the test Pi had with the System page open (#966): the listener, three of the browser's, one HTTPS download the far end closed
+		pi = [
+			Conn(Addr("::", 8080), (), psutil.CONN_LISTEN),
+			Conn(Addr("::ffff:10.0.0.31", 8080), Addr("::ffff:10.0.0.137", 55611), psutil.CONN_ESTABLISHED),
+			Conn(Addr("::ffff:10.0.0.31", 8080), Addr("::ffff:10.0.0.137", 54127), psutil.CONN_ESTABLISHED),
+			Conn(Addr("::ffff:10.0.0.31", 8080), Addr("::ffff:10.0.0.137", 59672), psutil.CONN_TIME_WAIT),
+			Conn(Addr("10.0.0.31", 46204), Addr("93.184.215.14", 443), psutil.CONN_CLOSE_WAIT),
+		]
+		self.assertEqual(connection_groups(pi), { "app": 4, "outbound": 1, "closing": 1 })
+	def test_every_port_the_app_listens_on_is_its_own(self):
+		# HTTPS on another port, and an outbound connection that happens to use a high local port
+		conns = [Conn(Addr("::", 8443), (), psutil.CONN_LISTEN), Conn(Addr("::", 8443), Addr("10.0.0.2", 5000), psutil.CONN_ESTABLISHED),
+			Conn(Addr("10.0.0.31", 51000), Addr("1.2.3.4", 443), psutil.CONN_ESTABLISHED), Conn((), (), psutil.CONN_NONE)]
+		self.assertEqual(connection_groups(conns), { "app": 2, "outbound": 2, "closing": 0 })
+	def test_none_open(self):
+		self.assertEqual(connection_groups([]), { "app": 0, "outbound": 0, "closing": 0 })
 
 class TestReadings(unittest.TestCase):
 	@unittest.skipIf(sys.platform == "win32", "a zombie is POSIX's: an ended child its parent has not waited for")
@@ -134,3 +158,4 @@ class TestResourcesRoute(WebApiTestBase):
 		self.assertGreater(body["threads"], 0)
 		self.assertIn("MainThread", [group["name"] for group in body["thread_groups"]])
 		self.assertIsInstance(body["growth_per_day"], dict)
+		self.assertEqual(sorted(body["connections"]), ["app", "closing", "outbound"])

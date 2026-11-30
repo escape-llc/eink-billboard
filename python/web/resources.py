@@ -7,7 +7,9 @@ start. Each reading here is one that would have shown it, or a neighbour of it:
 - `processes`: the pids cgroup's count against its limit (Linux, cgroup v2): threads, processes and unreaped zombies all take a slot.
 - `zombies`: processes that ended and nobody reaped: our own children, and in a container the children of PID 1 (where orphans go).
 - `threads`: the app's threads (the operating system's count), and Python's by name with the numbers taken out, so a pool that grows stands out.
-- `open_files`: the app's file descriptors against the soft limit (POSIX), or its handles (Windows, no limit); `connections`: its network connections.
+- `open_files`: the app's file descriptors against the soft limit (POSIX), or its handles (Windows, no limit).
+- `connections` (#966): the app's own sockets (`app`: every one on a port it listens on, the listener and each browser's requests and live link, of any state) and those it opened to
+  other hosts (`outbound`), and of those the ones `closing` (`CLOSE_WAIT`: the far end closed, we have not yet), which is what grows when sockets leak.
 
 A **baseline** is taken once, `BASELINE_DELAY_SECONDS` after the start (when the app has settled: its pools and first renders are up), and each count's change since is said as
 a change per day once the baseline is `GROWTH_MIN_SECONDS` old (sooner, a pool's ups and downs read as a trend). Like the rest of the System page, a reading the machine cannot give
@@ -35,7 +37,7 @@ CONTAINER_MARKERS = ("/run/.containerenv", "/.dockerenv")
 BASELINE_DELAY_SECONDS = 600.0
 GROWTH_MIN_SECONDS = 3600.0
 # the counts whose growth is said
-GROWING = ("processes", "zombies", "threads", "open_files", "connections")
+GROWING = ("processes", "zombies", "threads", "open_files", "app_connections", "outbound", "closing")
 
 _lock = threading.Lock()
 _baseline: dict[str, int] | None = None
@@ -101,10 +103,21 @@ def open_files(me: psutil.Process) -> dict[str, int | None] | None:
 		logger.debug(f"The open files could not be counted ({type(e).__name__}).")
 		return None
 
+def connection_groups(connections: list[Any]) -> dict[str, int]:
+	"""
+	The app's sockets in two groups (#966): `app`, every one on a port the app listens on (so the listener, and each browser's connection to it, whatever its state), and
+	`outbound`, the rest: connections it opened to other hosts; of those, `closing` are the ones the far end closed and we have not (`CLOSE_WAIT`).
+	"""
+	listening = { c.laddr.port for c in connections if c.status == psutil.CONN_LISTEN and c.laddr }
+	app = [c for c in connections if c.laddr and c.laddr.port in listening]
+	outbound = [c for c in connections if not (c.laddr and c.laddr.port in listening)]
+	return { "app": len(app), "outbound": len(outbound), "closing": sum(1 for c in outbound if c.status == psutil.CONN_CLOSE_WAIT) }
+
 def counts(readings: dict[str, Any]) -> dict[str, int]:
 	"""The counts a baseline keeps, from a reading (what is missing is left out)."""
+	connections = readings.get("connections") or {}
 	values = { "processes": (readings.get("processes") or {}).get("current"), "zombies": readings.get("zombies"), "threads": readings.get("threads"),
-		"open_files": (readings.get("open_files") or {}).get("current"), "connections": readings.get("connections") }
+		"open_files": (readings.get("open_files") or {}).get("current"), "app_connections": connections.get("app"), "outbound": connections.get("outbound"), "closing": connections.get("closing") }
 	return { key: value for key, value in values.items() if isinstance(value, int) }
 
 def growth_per_day(now: dict[str, int], baseline: dict[str, int] | None, age_seconds: float | None) -> dict[str, float]:
@@ -136,7 +149,7 @@ def readings() -> dict[str, Any]:
 	if files is not None:
 		info["open_files"] = files
 	try:
-		info["connections"] = len(me.net_connections(kind="inet"))
+		info["connections"] = connection_groups(me.net_connections(kind="inet"))
 	except (psutil.Error, OSError):
 		pass
 	return info
