@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { nextTick, reactive } from "vue"
 import type { TelemetryEvent, TelemetryLink } from "../components/TelemetryLink"
 import type { Transport } from "../components/Transport"
-import { PROBLEM_WINDOW_MS, describeEvent, eventIcon, latestActivity, relativeTime, usePanelNow } from "./usePanelNow"
+import { PROBLEM_WINDOW_MS, describeEvent, eventIcon, latestActivity, relativeTime, screenPixelWidth, usePanelNow } from "./usePanelNow"
 
 // what the panel shows, without a page: the telemetry link and the transport are stand-ins
 const event = (seq: number, kind: string, extra: Partial<TelemetryEvent> = {}): TelemetryEvent =>
@@ -101,5 +101,19 @@ describe("Home's line", () => {
 		expect(relativeTime("2026-10-23T09:00:00Z", now)).toBe("3 h ago")
 		expect(relativeTime("2026-10-21T11:00:00Z", now)).toBe("2 d ago")
 		expect(relativeTime(undefined, now)).toBe("")
+	})
+})
+
+describe("the panel's picture at its own pixels (#964)", () => {
+	it("is no wider than its pixels on this screen", () => {
+		expect(screenPixelWidth(800, 1)).toBe(800)
+		// a display scale of 125% or 200%: CSS pixels are larger, so fewer of them hold the picture
+		expect(screenPixelWidth(800, 1.25)).toBe(640)
+		expect(screenPixelWidth(1600, 2)).toBe(800)
+	})
+	it("has no width before the picture loads, and a broken ratio counts as 1", () => {
+		expect(screenPixelWidth(0, 1)).toBeNull()
+		expect(screenPixelWidth(800, 0)).toBe(800)
+		expect(screenPixelWidth(800, Number.NaN)).toBe(800)
 	})
 })

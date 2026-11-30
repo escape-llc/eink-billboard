@@ -124,3 +124,13 @@ export function usePanelNow(notify: Notify, options: PanelOptions = {}) {
 		press,
 	}
 }
+
+/**
+ * The widest a picture of the panel may be drawn, in CSS pixels: its own width in **screen** pixels (#964). The picture is dithered to the panel's inks, and enlarged by a ratio
+ * that is not a whole number (the card's width, a display scale of 125%) the browser's smoothing beats against the dots: ripples the panel does not have. One panel pixel to one
+ * screen pixel when there is room; shrunk when there is not, which blends the dots as the eye does at a distance. Null before the picture has loaded (`natural` 0).
+ */
+export function screenPixelWidth(natural: number, devicePixelRatio: number): number | null {
+	if (!(natural > 0)) return null
+	return natural / (devicePixelRatio > 0 ? devicePixelRatio : 1)
+}

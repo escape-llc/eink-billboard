@@ -31,8 +31,8 @@
 			<template #head><Tag v-if="link.state.status !== 'live'" :severity="statusSeverity" :value="statusText" class="ml-auto" data-testid="link-status" /></template>
 			<div v-if="current" class="now">
 				<button type="button" class="thumb" :aria-label="`Show ${title(current)} full size`" @click="full = current">
-					<!-- the panel's own pixels: the card is wider than the 320 pixel thumbnail, which the browser blurred when it enlarged it -->
-					<img :src="link.imageUrl(current.values?.digest, 'full')" :alt="title(current)" />
+					<!-- the panel's own pixels: the card is wider than the 320 pixel thumbnail, which the browser blurred when it enlarged it; and never enlarged itself (#964) -->
+					<img :src="link.imageUrl(current.values?.digest, 'full')" :alt="title(current)" :style="atScreenPixels(nowWidth)" @load="nowWidth = naturalOf($event)" />
 				</button>
 				<div class="player">
 					<div class="player-head">
@@ -78,7 +78,7 @@
 		</SystemCard>
 
 	<Dialog :visible="full !== null" modal :header="full ? title(full) : ''" @update:visible="v => { if (!v) full = null }" style="max-width:95vw">
-		<img v-if="full" class="full" :src="link.imageUrl(full.values?.digest, 'full')" :alt="title(full)" />
+		<img v-if="full" class="full" :src="link.imageUrl(full.values?.digest, 'full')" :alt="title(full)" :style="atScreenPixels(fullWidth)" @load="fullWidth = naturalOf($event)" />
 		<template #footer>
 			<template v-if="full">
 				<Button v-if="hasOriginal(full)" size="small" severity="secondary" type="button" label="Save as shown" title="Save the panel's picture, with its overlays" :disabled="saving" data-testid="save-as-shown" @click="saveShown(full, true)" />
@@ -101,13 +101,25 @@ import { LAYERS, clockOf, isProblem, type TelemetryEvent } from "./TelemetryLink
 import SystemCard from "./SystemCard.vue"
 import { usePlaylistPanel } from "../composables/usePlaylistPanel"
 import { hasOriginal, useSaveShown } from "../composables/useGallery"
-import { SOURCES as sources, describeEvent as describe, eventIcon as iconOf, usePanelNow } from "../composables/usePanelNow"
+import { SOURCES as sources, describeEvent as describe, eventIcon as iconOf, screenPixelWidth, usePanelNow } from "../composables/usePanelNow"
 
 const props = withDefaults(defineProps<{ activity?: boolean, focus?: "all" | "problems" | null }>(), { activity: true, focus: null })
 const toast = useToast()
 const { link, transport, source, problemsOnly, current, currentLayers, recent, shownEvents, statusText, statusSeverity, press } =
 	usePanelNow(detail => toast.add({ severity: "error", summary: "Playback", detail, life: 5000 }))
 const full = ref<TelemetryEvent | null>(null)
+// the panel's picture is drawn no wider than its own pixels on this screen (#964): the screen's scale, read again when the zoom changes (a zoom is a resize)
+const pixelRatio = ref(window.devicePixelRatio || 1)
+const nowWidth = ref(0)
+const fullWidth = ref(0)
+const naturalOf = (event: Event) => (event.target as HTMLImageElement).naturalWidth
+function atScreenPixels(natural: number): { maxWidth: string } | undefined {
+	const width = screenPixelWidth(natural, pixelRatio.value)
+	return width === null ? undefined : { maxWidth: `${width}px` }
+}
+const readPixelRatio = () => { pixelRatio.value = window.devicePixelRatio || 1 }
+onMounted(() => window.addEventListener("resize", readPixelRatio))
+onBeforeUnmount(() => window.removeEventListener("resize", readPixelRatio))
 // "Save to Gallery" on what the panel shows and showed (#517)
 const { busy: saving, saveShown } = useSaveShown((severity, detail) => toast.add({ severity, summary: "Gallery", detail, life: severity === "error" ? 6000 : 3000 }))
 // the playlist panel follows the playlists while it is shown
@@ -199,6 +211,9 @@ const title = (e: TelemetryEvent): string => String(e.values?.title ?? "")
 .thumb img {
 	display: block;
 	width: 100%;
+	height: auto;
+	/* capped at the picture's own pixels (`atScreenPixels`): narrower than the card, it sits in the middle */
+	margin-inline: auto;
 }
 .now {
 	border: 1px solid var(--p-content-border-color);
@@ -315,7 +330,9 @@ const title = (e: TelemetryEvent): string => String(e.values?.title ?? "")
 	overflow-wrap: anywhere;
 }
 .full {
-	max-width: 100%;
+	width: 100%;
+	height: auto;
 	display: block;
+	margin-inline: auto;
 }
 </style>
