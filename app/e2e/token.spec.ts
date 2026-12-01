@@ -57,6 +57,16 @@ test("signing in starts a server session that works without the token", async ({
 	expect((await request.get("/api/settings/system")).status()).toBe(401)
 })
 
+test("the telemetry socket asks a page that is not signed in to sign in, in a code the page can read (#970)", async ({ page }) => {
+	await page.goto("/")
+	// closed before its accept, uvicorn answered an HTTP 403 and the browser saw only 1006, so the page retried for ever and never signed in
+	const code = await page.evaluate(() => new Promise<number>(resolve => {
+		const ws = new WebSocket(new URL("api/telemetry/ws", location.href).toString().replace(/^http/, "ws"))
+		ws.onclose = e => resolve(e.code)
+	}))
+	expect(code).toBe(4401)
+})
+
 test("the app asks for the token once, and the server remembers the sign-in", async ({ page, context }) => {
 	await stubMapTiles(page)
 	const watch = watchProblems(page, [401])

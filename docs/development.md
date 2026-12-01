@@ -99,7 +99,7 @@ An event is `{ seq, ts, source, kind, message?, values }`:
 | `Application`, `Display`, `PlaylistLayer`, `TimerLayer`, `DeviceIO`, `router` | `error`: a failure the task swallowed to keep running (`report_failure`, below) |
 | `telemetry` | `hello` (the first message of the WebSocket, no `seq`: `run` names this start of the device), `gap` (a slow client missed some), `ping` |
 
-With `--token`, the WebSocket needs the session (or a Bearer header). It also refuses a page from another origin than the server's own or `--cors`.
+With `--token`, the WebSocket needs the session (or a Bearer header). It also refuses a page from another origin than the server's own or `--cors`. A refusal is accepted and then closed, with 4401 (sign in: the page signs in through `ApiClient`) or 4403 (refused: the page stops trying): closed before the accept, uvicorn answers an HTTP 403 and the browser sees only 1006, so the page retried for ever (#970; Starlette's test client shows the code either way, so the tests use `refusal_code`, which checks the accept).
 
 ## Debug
 

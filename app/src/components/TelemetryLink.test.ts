@@ -169,6 +169,28 @@ describe("the link", () => {
 		expect((fetch as any).mock.calls.map((c: any[]) => String(c[0]))).toContain("/api/telemetry?since=0")
 	})
 
+	it("signs in once, and waits like a retry when the server refuses the socket again", async () => {
+		link.start()
+		sockets[0]!.drop(4401)
+		await vi.advanceTimersByTimeAsync(999)
+		expect(sockets.length).toBe(1)
+		await vi.advanceTimersByTimeAsync(1)
+		expect(sockets.length).toBe(2)
+		sockets[1]!.drop(4401)
+		await vi.advanceTimersByTimeAsync(1999)
+		expect(sockets.length).toBe(2)
+		await vi.advanceTimersByTimeAsync(1)
+		expect(sockets.length).toBe(3)
+	})
+
+	it("stops when the server refuses the page (#970): trying again cannot change it", () => {
+		link.start()
+		sockets[0]!.drop(4403)
+		expect(link.state.status).toBe("refused")
+		vi.advanceTimersByTime(60000)
+		expect(sockets.length).toBe(1)
+	})
+
 	it("stops for good", () => {
 		link.start()
 		link.stop()

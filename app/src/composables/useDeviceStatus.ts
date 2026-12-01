@@ -27,6 +27,7 @@ export const LINK_WORDS = {
 	connecting: { label: "Connecting", severity: "info" },
 	offline: { label: "Offline", severity: "warn" },
 	"signed-out": { label: "Sign in", severity: "danger" },
+	refused: { label: "Refused", severity: "danger" },
 } as const
 
 /** The events of the start that change the status (`GET /api/status`). */
