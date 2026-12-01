@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, timezone
 
 from PIL import Image
-from starlette.websockets import WebSocketDisconnect
 
 from ..task.configure_event import ConfigureNotify
 from ..task.messages import Telemetry
@@ -16,7 +15,7 @@ from ..task.telemetry_hub import QUEUE_SIZE, TelemetryHub, safe_value
 from ..utils.image_compositor import ImageCompositor, ImageOverlay
 from ..task.display_messages import DisplayImage
 from ..web.deps import SESSION_COOKIE
-from .test_web_api import WebApiTestBase
+from .test_web_api import WebApiTestBase, refusal_code
 
 ZONE = timezone(timedelta(hours=-7))
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=ZONE)
@@ -247,10 +246,7 @@ class TestRoutes(WebApiTestBase):
 		self.assertNotEqual(TelemetryHub().run, self.hub.run)
 
 	def test_another_sites_page_may_not_connect(self):
-		with self.assertRaises(WebSocketDisconnect) as refused:
-			with self.client.websocket_connect("/api/telemetry/ws", headers={ "Origin": "https://evil.example" }) as ws:
-				ws.receive_json()
-		self.assertEqual(refused.exception.code, 4403)
+		self.assertEqual(refusal_code(self, self.client, "/api/telemetry/ws", { "Origin": "https://evil.example" }), 4403)
 		with self.client.websocket_connect("/api/telemetry/ws", headers={ "Origin": "http://testserver" }) as ws:
 			self.hub.accept(Telemetry(NOW, "timer_layer", { "state": "waiting" }))
 			self.assertEqual(first_event(ws)["kind"], "waiting")
@@ -264,10 +260,7 @@ class TestRoutesWithAToken(WebApiTestBase):
 		self.app.state.root_container.add_service(TelemetryHub, self.hub)
 
 	def test_the_link_needs_a_session_or_the_token(self):
-		with self.assertRaises(WebSocketDisconnect) as refused:
-			with self.client.websocket_connect("/api/telemetry/ws") as ws:
-				ws.receive_json()
-		self.assertEqual(refused.exception.code, 4401)
+		self.assertEqual(refusal_code(self, self.client, "/api/telemetry/ws"), 4401)
 		self.assertEqual(self.client.get("/api/telemetry").status_code, 401)
 		with self.client.websocket_connect("/api/telemetry/ws", headers={ "Authorization": "Bearer s3cret" }) as ws:
 			self.hub.accept(Telemetry(NOW, "timer_layer", { "state": "waiting" }))

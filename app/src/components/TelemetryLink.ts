@@ -2,7 +2,8 @@
  * The telemetry link: a WebSocket that follows what the device does (python/web/routers/telemetry.py), for the System page and for the cache of the
  * API's answers (`api/resources.ts`, which hears what changed). The app opens it once (App.vue, after the first answer) and it stays open for the page.
  * This is the one place the app opens it, as ApiClient is the one place for HTTP: the link reconnects on its own (1 s doubling to 30 s),
- * resumes after the last event it has (`since`), and when the server asks for a sign-in (close code 4401) it signs in through ApiClient.
+ * resumes after the last event it has (`since`), and when the server asks for a sign-in (close code 4401) it signs in through ApiClient. A refusal
+ * (4403: another site's page, or a name the device does not answer to) stops it: trying again cannot change it (#970).
  * Nothing is stored in the browser: the events live as long as the page.
  */
 import { reactive } from "vue"
@@ -20,7 +21,7 @@ export type TelemetryEvent = {
 	values?: Record<string, any>
 	missed?: number
 }
-export type LinkStatus = "connecting" | "live" | "offline" | "signed-out"
+export type LinkStatus = "connecting" | "live" | "offline" | "signed-out" | "refused"
 
 /** What the link needs of a WebSocket (a fake in the tests). */
 export interface SocketLike {
@@ -40,6 +41,7 @@ export const MAX_EVENTS = 200
 const FIRST_RETRY_MS = 1000
 const LAST_RETRY_MS = 30000
 const SIGN_IN = 4401
+const REFUSED = 4403
 
 /** The socket's address: the API's, with `ws:` or `wss:` for `http:` or `https:`; `run` is the hub's run that `since` counts in (see `hello`). */
 export function socketUrl(base: string, since: number, page: { href: string } = window.location, run = ""): string {
@@ -166,16 +168,28 @@ export class TelemetryLink {
 			if (socket !== this.socket) return
 			this.socket = null
 			if (!this.running) return
+			if (ev.code === REFUSED) {
+				this.running = false
+				this.state.status = "refused"
+				return
+			}
 			if (ev.code === SIGN_IN) {
 				this.state.status = "signed-out"
-				// an HTTP call through ApiClient asks for the token; once signed in, the session cookie lets the socket in
-				apiJson(joinUrl(this.base || "/", `api/telemetry?since=${this.last}`)).then(() => this.later(0)).catch(() => {})
+				// an HTTP call through ApiClient asks for the token; once signed in, the session cookie lets the socket in. It waits as a retry does, so a
+				// socket the server refuses again (its cookie not sent, say) does not loop
+				apiJson(joinUrl(this.base || "/", `api/telemetry?since=${this.last}`)).then(() => this.later(this.backoff())).catch(() => {})
 				return
 			}
 			this.state.status = "offline"
-			this.later(this.retry)
-			this.retry = Math.min(this.retry * 2, LAST_RETRY_MS)
+			this.later(this.backoff())
 		}
+	}
+
+	/** The wait before the next try: 1 s doubling to 30 s, started over when a connection opens. */
+	private backoff(): number {
+		const wait = this.retry
+		this.retry = Math.min(this.retry * 2, LAST_RETRY_MS)
+		return wait
 	}
 
 	private later(ms: number): void {

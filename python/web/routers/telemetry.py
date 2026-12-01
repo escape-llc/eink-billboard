@@ -6,7 +6,9 @@ because a browser cannot add a header to a WebSocket and CORS does not cover one
 - with a token configured, the handshake must carry the session cookie (or a Bearer header, for scripts), as /api does;
 - the `Origin` must be this server's own or the configured `--cors` one: otherwise any page the viewer has open could read the device's
   telemetry (cross-site WebSocket hijacking).
-A refused handshake is closed with 4401 (sign in) or 4403 (origin), and says nothing more.
+A refused handshake is accepted, then closed with 4401 (sign in) or 4403 (origin), and says nothing more: closed before the accept, uvicorn answers it
+with an HTTP 403 and the browser sees only 1006 (lost), so the page retried for ever and never asked for a sign-in (#970; Starlette's test client
+reports the code either way).
 """
 import asyncio
 import ipaddress
@@ -113,17 +115,13 @@ async def follow(ws: WebSocket, since: int = 0, run: str = ""):
 	First a `hello` naming this run of the hub and its newest `seq`, then what is newer than `since`, then every event as it happens; a ping keeps proxies from closing a quiet link.
 	`seq` starts again at every start of the device: a page that names another `run` (it followed the last one) gets everything kept, whatever its `since`.
 	"""
-	if not _origin_allowed(ws) or not ws.app.state.hosts.allows(ws.headers.get("host")):
-		await ws.close(code=4403)
-		return
-	if not _signed_in(ws):
-		await ws.close(code=4401)
-		return
-	hub = _hub(ws.app)
-	if hub is None:
-		await ws.close(code=1011)
-		return
+	refused = 4403 if not _origin_allowed(ws) or not ws.app.state.hosts.allows(ws.headers.get("host")) else 4401 if not _signed_in(ws) else None
+	hub = _hub(ws.app) if refused is None else None
 	await ws.accept()
+	if refused is not None or hub is None:
+		# accepted first, so the close code reaches the browser (#970); nothing is sent before it
+		await ws.close(code=refused if refused is not None else 1011)
+		return
 	sub = hub.subscribe(asyncio.get_running_loop())
 	try:
 		# `seq`: the newest event now, so the page tells the history that follows from what happens after it opened (a page that keeps the API's

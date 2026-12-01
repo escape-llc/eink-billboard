@@ -3,11 +3,10 @@ import os
 import unittest
 from unittest.mock import patch
 
-from starlette.websockets import WebSocketDisconnect
 
 from ..task.telemetry_hub import TelemetryHub
 from ..web.access import MIN_PASSWORD, SETUP_CODE_ENV, WRONG_CODES, clear_password, hash_password, password_problem, verify_password
-from .test_web_api import WebApiTestBase
+from .test_web_api import WebApiTestBase, refusal_code
 
 CODE = "1234 5678"
 PASSWORD = "correct horse battery"
@@ -118,10 +117,7 @@ class TestNewDeviceOnTheNetwork(AccessBase):
 
 	def test_the_telemetry_socket_waits_for_a_sign_in_too(self):
 		self.app.state.root_container.add_service(TelemetryHub, TelemetryHub())
-		with self.assertRaises(WebSocketDisconnect) as refused:
-			with self.client.websocket_connect("/api/telemetry/ws"):
-				pass
-		self.assertEqual(refused.exception.code, 4401)
+		self.assertEqual(refusal_code(self, self.client, "/api/telemetry/ws"), 4401)
 
 class TestClaimedDevice(AccessBase):
 	local = False

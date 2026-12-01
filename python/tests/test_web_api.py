@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from .utils import storage_path
 from ..model.configuration_manager import ConfigurationManager, _internal_save
@@ -25,6 +26,22 @@ def _error_shape(test: unittest.TestCase, resp, status: int):
 	test.assertIs(body["success"], False)
 	test.assertIsInstance(body["message"], str)
 	return body
+
+def refusal_code(test: unittest.TestCase, client: TestClient, url: str, headers: dict[str, str] | None = None) -> int:
+	"""
+	The code a refused WebSocket is closed with, checking it was accepted first: closed before the accept, uvicorn answers with an HTTP 403 and a
+	browser sees only 1006, never the code (#970). Starlette's test client reports the code either way, so a test that only reads it proves nothing.
+	"""
+	try:
+		ws = client.websocket_connect(url, headers=dict(headers or {})).__enter__()
+	except WebSocketDisconnect as ex:
+		test.fail(f"closed with {ex.code} before the handshake was accepted: a browser would see an HTTP 403 and no code")
+	try:
+		with test.assertRaises(WebSocketDisconnect) as closed:
+			ws.receive_json()
+	finally:
+		ws.__exit__(None, None, None)
+	return closed.exception.code
 
 def decode_case_value(value):
 	"""JSON files cannot hold NaN or Infinity: form_rules.json writes them as `{ "$number": "NaN" }` (FormValidation.test.ts decodes the same marker)."""

@@ -2,14 +2,13 @@ import unittest
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from ..task.telemetry_hub import TelemetryHub
 from ..web.app import WebSettings, create_app
 from ..web.hosts import HostPolicy, host_of
 from ..web.routers.session import client_of
 from ..web.sessions import SignInThrottle
-from .test_web_api import WebApiTestBase
+from .test_web_api import WebApiTestBase, refusal_code
 
 class TestHostOf(unittest.TestCase):
 	def test_the_port_and_the_brackets_go(self):
@@ -52,10 +51,7 @@ class TestServerRefusesOtherNames(WebApiTestBase):
 
 	def test_the_telemetry_socket_checks_the_name_as_well(self):
 		self.app.state.root_container.add_service(TelemetryHub, TelemetryHub())
-		with self.assertRaises(WebSocketDisconnect) as refused:
-			with self.client.websocket_connect("/api/telemetry/ws", headers={ "Host": "rebind.attacker.test" }):
-				pass
-		self.assertEqual(refused.exception.code, 4403)
+		self.assertEqual(refusal_code(self, self.client, "/api/telemetry/ws", { "Host": "rebind.attacker.test" }), 4403)
 
 	def test_a_name_from_allow_host_is_answered(self):
 		client = TestClient(create_app(WebSettings(allowed_hosts=("eink.home.arpa",))))
