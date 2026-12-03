@@ -48,5 +48,10 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
-      # the notes are GitHub's list of the pull requests since the release before; RELEASING.md's announcement says it in prose
-      run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+      # the notes are GitHub's list of the pull requests since the release before; RELEASING.md's announcement says it in prose. Left to itself
+      # --generate-notes starts at the newest tag before this one, which is always a snapshot (every merge makes one), so v0.3.0 listed only
+      # its own bump (#978): it is told the release before, found among the v tags only
+      run: |
+        start=()
+        previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_REF_NAME^" 2>/dev/null) && start=(--notes-start-tag "$previous")
+        gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${start[@]}"
