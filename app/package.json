@@ -16,7 +16,7 @@
 		"e2e:run": "playwright test"
 	},
 	"dependencies": {
-		"@pinia/colada": "1.4.9",
+		"@pinia/colada": "2.0.0",
 		"@primeuix/themes": "^2.0.3",
 		"@primevue/forms": "^4.5.5",
 		"leaflet": "^1.9.4",
